@@ -10,7 +10,7 @@ It requires server deployment. You can deploy it on a single host (e.g. your loc
 It is the simplest way to install [CloudBeaver Enterprise Edition](https://dbeaver.com/cloudbeaver-enterprise/).  
 All you need is a Linux, macOS, or Windows machine with Docker.
 
-CloudBeaver can be run in a [single docker container](https://dbeaver.com/docs/cloudbeaver/CloudBeaver-Enterprise-deployment-from-docker-image/).  
+CloudBeaver can be run in a [single docker container](https://dbeaver.com/docs/cloudbeaver/CloudBeaver-Enterprise-deployment-from-docker-image/).
 However you can use Docker compose for easy web server (HTTPS) configuration.
 
 ### System requirements
@@ -23,10 +23,10 @@ However you can use Docker compose for easy web server (HTTPS) configuration.
 
 ### User and permissions changes
 
-Starting from CloudBeaver v25.0 process inside the container now runs as the ‘dbeaver’ user (‘UID=8978’), instead of ‘root’.  
-If a user with ‘UID=8978’ already exists in your environment, permission conflicts may occur.  
-Additionally, the default Docker volumes directory’s ownership has changed.  
-Previously, the volumes were owned by the ‘root’ user, but now they are owned by the ‘dbeaver’ user (‘UID=8978’).  
+Starting from CloudBeaver v25.0 process inside the container now runs as the ‘dbeaver’ user (‘UID=8978’), instead of ‘root’.
+If a user with ‘UID=8978’ already exists in your environment, permission conflicts may occur.
+Additionally, the default Docker volumes directory’s ownership has changed.
+Previously, the volumes were owned by the ‘root’ user, but now they are owned by the ‘dbeaver’ user (‘UID=8978’).
 
 ### Configuring proxy server (Nginx / HAProxy)
 
@@ -99,6 +99,18 @@ The backend looks for the public origin in this order (first non-empty wins):
 
 For instructions, see [Migrating a legacy single-container deployment](MIGRATE-TO-DOCKER-COMPOSE.md).
 
+### Server time zone
+
+Set `TZ` in your `.env` file to an IANA time zone, for example `TZ=Europe/Berlin`.
+The default is `UTC` when `TZ` is unset or empty. This sets the CloudBeaver server
+time zone, not a per-user date display format or the database server time zone.
+An explicit `-Duser.timezone` in `JAVA_TOOL_OPTIONS` overrides `TZ` for Java.
+
+From `cloudbeaver-deploy`, apply the change with `docker compose up -d --no-deps --force-recreate cloudbeaver`.
+For host networking, add `-f docker-compose-host.yml`; for Podman, use
+`podman-compose -f podman-compose.yml up -d --no-deps --force-recreate cloudbeaver`.
+Keep your existing `.env` during updates to preserve this setting.
+
 ### Stopping the cluster
 `docker-compose down`
 
@@ -167,12 +179,12 @@ There are two ways to configure SSL:
 
 ### Podman requirements
 
-as user `root` run following commands before [Configuring and starting the CloudBeaver cluster](#configuring-and-starting-team-edition-cluster):
+as user `root` run following commands before [Configuring and starting the CloudBeaver cluster](#configuring-and-starting-the-cloudbeaver-cluster):
 1. ```loginctl enable-linger 1000```
 2. ```echo 'net.ipv4.ip_unprivileged_port_start=80' >> /etc/sysctl.conf```
 3. ```sysctl -p```
 
-on step 4 of [Configuring and starting the CloudBeaver cluster](#configuring-and-starting-team-edition-cluster) use `podman-compose` tool intead of `docker-compose` and on step 4 define compose file name:
+on step 4 of [Configuring and starting the CloudBeaver cluster](#configuring-and-starting-the-cloudbeaver-cluster) use `podman-compose` tool intead of `docker-compose` and on step 4 define compose file name:
 ```
 podman-compose -f podman-compose.yml up -d
 ```
@@ -204,7 +216,7 @@ Until you complete this migration, keep `PG_VERSION` set to the version that mat
 
 For Kubernetes deployments using Helm charts, see:
 - [General Kubernetes/Helm deployment guide](k8s/README.md)
-- [AWS EKS specific deployment guide](AWS/aws-eks/eks-deployment.md)
+- [AWS EKS specific deployment guide](AWS/aws-eks/README.md)
 
 ### Older versions:
 - [26.2.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.2.0)
