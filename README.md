@@ -1,6 +1,6 @@
 # CloudBeaver Enterprise deployment
 
-### Version 26.3 Early Access
+### Version 27.0 Early Access
 
 **Warning:** Please keep in mind that Early Access versions are not as stable as regular releases, and their use in a production environment is not recommended.
 
@@ -209,6 +209,7 @@ For Kubernetes deployments using Helm charts, see:
 - [AWS EKS specific deployment guide](AWS/aws-eks/eks-deployment.md)
 
 ### Older versions:
+- [26.3.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.3.0)
 - [26.2.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.2.0)
 - [26.1.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.1.0)
 - [26.0.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.0.0)
