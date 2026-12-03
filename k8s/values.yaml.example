@@ -6,12 +6,17 @@
 cloudbeaver:
   replicaCount: 1
   image: dbeaver/cloudbeaver-ee
-  imageTag: "26.2.0"
+  imageTag: "26.3.0"
   pullPolicy: Always
   # pullCredsName - name of a secret config map that contains docker repo auths
   # pullCredsName: regcred
 
 # Ingress Values
+# Trust forwarded headers only behind a trusted ingress with no direct backend access.
+forwardProxy: false
+# Annotations for all application Ingress resources; override built-in values.
+ingressAnnotations: {}
+
 # Supported ingress controllers: nginx, haproxy, alb
 ingressController: nginx
 # Domain name for ingress endpoint
@@ -45,6 +50,9 @@ storage:
   storageClassName: "efs-sc"
   efs:
     fileSystemId: ""
+
+postgres:
+  image: "dbeaver/cloudbeaver-postgres:18"
 
 backend:
   internal_db: true
