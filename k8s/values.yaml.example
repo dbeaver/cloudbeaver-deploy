@@ -6,7 +6,7 @@
 cloudbeaver:
   replicaCount: 1
   image: dbeaver/cloudbeaver-ee
-  imageTag: "26.2.0"
+  imageTag: "ea"
   pullPolicy: Always
   # pullCredsName - name of a secret config map that contains docker repo auths
   # pullCredsName: regcred
@@ -50,6 +50,9 @@ storage:
   storageClassName: "efs-sc"
   efs:
     fileSystemId: ""
+
+postgres:
+  image: "dbeaver/cloudbeaver-postgres:18"
 
 backend:
   internal_db: true
