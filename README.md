@@ -1,30 +1,32 @@
 # CloudBeaver Enterprise deployment
 
-### Version 26.2
+### Version 26.3
 
 CloudBeaver Enterprise is a client-server application.
-It requires server deployment. You can deploy it in several ways:
-
-- [With Docker Compose](#installation-with-docker-compose)
-- [With a single Docker image](#installation-with-docker-image)
-- [With Kubernetes/Helm](#installation-with-kuberneteshelm)
+It requires server deployment. You can deploy it on a single host (e.g. your local computer) or in a cloud.
 
 ## Installation with Docker Compose
 
 It is the simplest way to install [CloudBeaver Enterprise Edition](https://dbeaver.com/cloudbeaver-enterprise/).  
 All you need is a Linux, macOS, or Windows machine with Docker.
 
-CloudBeaver can be run in a [single docker container](#installation-with-docker-image).
+CloudBeaver can be run in a [single docker container](https://dbeaver.com/docs/cloudbeaver/CloudBeaver-Enterprise-deployment-from-docker-image/).
 However you can use Docker compose for easy web server (HTTPS) configuration.
 
 ### System requirements
-
 - Minimum 4GB RAM
 - Minimum 50GB storage, > 100GB recommended
 - Ubuntu recommended
 - [Docker](https://docs.docker.com/engine/install/ubuntu/) installed. Make sure you have chosen the right OS distro.
 - [docker-compose](https://docs.docker.com/compose/install/) binary installed and added to your PATH variable. Supported versions 2.10 and above
     - If you install `docker-compose-plugin`, you must use the `docker compose` command instead of `docker-compose`.
+
+### User and permissions changes
+
+Starting from CloudBeaver v25.0 process inside the container now runs as the ‘dbeaver’ user (‘UID=8978’), instead of ‘root’.
+If a user with ‘UID=8978’ already exists in your environment, permission conflicts may occur.
+Additionally, the default Docker volumes directory’s ownership has changed.
+Previously, the volumes were owned by the ‘root’ user, but now they are owned by the ‘dbeaver’ user (‘UID=8978’).
 
 ### Configuring proxy server (Nginx / HAProxy)
 
@@ -92,6 +94,10 @@ The backend looks for the public origin in this order (first non-empty wins):
     - 80/tcp
     - 443/tcp (for HTTPS access)
 5. Open `https://<deployment-machine-ip-address>` to access the app. This URL will open the admin panel when the app is first started.
+
+### Migrating a legacy single-container deployment
+
+For instructions, see [Migrating a legacy single-container deployment](MIGRATE-TO-DOCKER-COMPOSE.md).
 
 ### Server time zone
 
@@ -185,71 +191,35 @@ podman-compose -f podman-compose.yml up -d
 or replace `docker-compose.yml` with `podman-compose.yml` and use `podman-compose` without compose project definition
 
 ### Updating the cluster
+
+**Upgrading PostgreSQL for existing deployments:** Without `PG_VERSION`, existing deployments keep using PostgreSQL 16. Keep your existing `.env`. Do not replace it with `.env.example`. Do not set `PG_VERSION=18` for an existing `postgres_data` volume. Changing the image does not upgrade the data.
+
+To move an existing database to PostgreSQL 18:
+
+1. You must create and verify a full logical backup of your database yourself.
+2. Stop the cluster without removing its volumes. Do not use `docker compose down -v`.
+3. Attach a new empty PostgreSQL volume. Keep the old volume and all other deployment volumes.
+4. Set `PG_VERSION=18` in the existing `.env`, and start only PostgreSQL.
+5. Restore the backup before starting the application.
+
+Until you complete this migration, keep `PG_VERSION` set to the version that matches your existing volume.
+
 1. Stop the cluster: `docker-compose down` or `docker compose down`.
 2. Update your deployment files:
    - Fetch the latest changes: `git fetch`.
-   - Switch to the branch for the version you're updating to: `git checkout <version>` (for example, `git checkout 26.2.0`).
-3. Replace the value of `CLOUDBEAVER_VERSION_TAG` in `.env` with the preferred version. Skip this step if the tag is set to `latest`.
-4. Pull new Docker images: `docker-compose pull` or `docker compose pull`.
+   - Switch to the deployment branch or exact Git tag, for example `git checkout 26.3.0`.
+3. For stable releases starting with 26.3, set `CLOUDBEAVER_VERSION_TAG=26.3` in `.env` to follow the newest release in that line, or use a full tag such as `26.3.0.1` to pin an exact release. `26.3` is an image tag, not a Git ref. Keep `ea` for Early Access.
+4. Pull new Docker images even if the rolling tag hasn’t changed: `docker-compose pull` or `docker compose pull`. Restarting existing containers alone does not pick up the new images.
 5. Start the cluster: `docker-compose up -d` or `docker compose up -d`.
 
-## Installation with Docker image
-
-CloudBeaver Enterprise can run as a single Docker container:
-
-1. Pull Docker image
-
-   ```sh
-   docker pull dbeaver/cloudbeaver-ee:latest
-   ```
-
-   > You can replace `latest` with a preferred [version tag](https://hub.docker.com/r/dbeaver/cloudbeaver-ee/tags).
-   > Use the same tag when running the container.
-
-2. Run container
-
-   ```sh
-   docker run --name cloudbeaver-ee --rm -ti -p 8978:8978 \
-     -v /var/cloudbeaver-ee/workspace:/opt/cloudbeaver/workspace \
-     dbeaver/cloudbeaver-ee:latest
-   ```
-
-   > Replace 8978 with a preferred host port.
-
-3. Access application
-
-   Open `http://<server-ip>:8978` in a web browser.
-
-### Configuring proxy server
-
-Use the official CloudBeaver web proxy for proper HTTPS configuration.
-
-You can choose between [Nginx](https://hub.docker.com/r/dbeaver/cloudbeaver-nginx/tags)
-and [HAProxy](https://hub.docker.com/r/dbeaver/cloudbeaver-haproxy/tags) images,
-or set up web proxy automatically with the [Docker Compose deployment](#installation-with-docker-compose).
-
-> **Note**: The [Domain Manager](https://dbeaver.com/docs/cloudbeaver/Domain-Manager/) is available only when running
-> with a CloudBeaver web proxy setup.
-
-## Installation with Kubernetes/Helm
+## Kubernetes/Helm Deployment
 
 For Kubernetes deployments using Helm charts, see:
 - [General Kubernetes/Helm deployment guide](k8s/README.md)
 - [AWS EKS specific deployment guide](AWS/aws-eks/README.md)
 
-## User and permissions changes
-
-Starting from CloudBeaver v25.0, the process inside all CloudBeaver Enterprise containers
-(both [Docker Compose](#installation-with-docker-compose) and single [Docker image](#installation-with-docker-image)) now
-runs as the ‘dbeaver’ user (‘UID=8978’), instead of ‘root’. If a user with ‘UID=8978’ already exists in your environment,
-permission conflicts may occur.
-
-Additionally, the default Docker volumes directory’s ownership has changed.
-Previously, the volumes were owned by the ‘root’ user, but now they’re owned by the ‘dbeaver’ user (‘UID=8978’).
-
-## Older versions
-
 ### Older versions:
+- [26.2.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.2.0)
 - [26.1.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.1.0)
 - [26.0.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/26.0.0)
 - [25.3.0](https://github.com/dbeaver/cloudbeaver-deploy/tree/25.3.0)
