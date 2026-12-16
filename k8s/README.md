@@ -7,16 +7,34 @@
 * 4Gb RAM
 * Linux or macOS as deploy host
 * `git` and `kubectl` installed
-* [Nginx load balancer](https://docs.nginx.com/nginx-ingress-controller/installation/installation-with-helm/) and [Kubernetes Helm plugin](https://helm.sh/docs/topics/plugins/) added to your `k8s`
+* Helm and an ingress controller
 
 #### Supported Ingress Controllers:
 
-* **nginx** - NGINX Ingress Controller (default)
+* **nginx** - F5 NGINX Ingress Controller OSS (default)
 * **haproxy** - HAProxy Ingress Controller  
 * **alb** - AWS Application Load Balancer (for AWS EKS)
 
 For AWS EKS specific deployment instructions, see [AWS EKS deployment guide](../AWS/aws-eks/README.md).
 
+
+### F5 NGINX Ingress Controller
+
+For `ingressController: nginx`, install [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/), not the retired community `ingress-nginx`. The example uses controller 5.8.2 (Kubernetes 1.25 or later). Cookie affinity requires NGINX 1.29.6 or later. NGINX Plus is not required.
+
+On a new cluster with the `nginx` class available, run:
+
+```sh
+helm install f5-nginx oci://ghcr.io/nginx/charts/nginx-ingress \
+  --version 2.9.2 --namespace nginx-ingress --create-namespace
+```
+
+**Before upgrading from community ingress-nginx**, plan a maintenance window. The application chart does not replace the controller.
+
+1. Install F5 with the command above and add `--set controller.ingressClass.name=f5-nginx`. Use a separate namespace if the old controller uses `nginx-ingress`.
+2. Set `nginxIngressClass: f5-nginx` in the application values. [Translate custom annotations](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) and controller settings. Do not reuse `nginx.ingress.kubernetes.io/*` annotations.
+3. Upgrade the application chart. This moves the Ingress to F5 and stops the old controller from serving it. Check the Ingress events, TLS, WebSocket connections and `cb-node-id` cookie against the new load balancer with the application hostname.
+4. Point DNS to the new load balancer. Keep the old controller until all its workloads have migrated. To roll back, restore the previous Helm release and DNS target.
 
 ### User and permissions changes
 
@@ -75,7 +93,7 @@ In the ingress controller Service annotations:
 - `service.beta.kubernetes.io/do-loadbalancer-enable-proxy-protocol: "true"`
 - `service.beta.kubernetes.io/do-loadbalancer-hostname: "cloudbeaverBaseDomain"`
 
-For community ingress-nginx, also set `use-proxy-protocol: "true"` in its controller ConfigMap and restrict `proxy-real-ip-cidr` to the trusted load balancer source ranges. Coordinate both changes to avoid interrupting traffic.
+In the F5 controller ConfigMap, set `proxy-protocol: "true"` and `real-ip-header: "proxy_protocol"`. Restrict `set-real-ip-from` to trusted load balancer source ranges. Coordinate both changes to avoid interrupting traffic.
 
 ### Real client IP
 
@@ -102,7 +120,7 @@ The chart configures the application and its Ingress, not an external ingress co
 | --- | --- |
 | k3s ServiceLB or source-preserving L4 LB → ingress | Preserve source IP; use `externalTrafficPolicy: Local` on the ingress controller's external Service where needed. Send traffic only to nodes with ready local ingress endpoints. |
 | ALB → application | Forward `X-Forwarded-For` (ALB defaults to append mode). `externalTrafficPolicy: Local` does not recover the client IP from ALB connections. |
-| ALB / trusted HTTP proxy → ingress | Configure ingress to use forwarded headers only from trusted upstream ranges. For community ingress-nginx, review `use-forwarded-headers`, `enable-real-ip`, and `proxy-real-ip-cidr`. |
+| ALB / trusted HTTP proxy → ingress | In the F5 controller ConfigMap, set `real-ip-header: "X-Forwarded-For"` and `real-ip-recursive: "true"`. Restrict `set-real-ip-from` to trusted upstream ranges. |
 | NLB → ingress | For instance targets, preserve source IP and avoid Service SNAT (usually `Local`). For IP targets, check `preserve_client_ip.enabled` and network support. Alternatively, enable PROXY protocol v2 on both NLB and ingress. |
 
 **Trust boundary:** enable `forwardProxy` only when backend access is restricted to trusted proxies (network policy/firewall/security groups). The chart does not enforce this restriction. The first trusted HTTP proxy must remove client-supplied `Forwarded` and `X-Forwarded-*` headers and construct authoritative values; subsequent proxies must trust only known upstreams. ALB append mode alone does not sanitize a forged leading `X-Forwarded-For` entry: use a sanitizing trusted edge if clients can supply these headers. Never trust arbitrary source CIDRs. If the upstream has already lost the IP without forwarding it, the chart cannot recover it.
