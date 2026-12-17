@@ -13,12 +13,10 @@
 
 Install one controller before you deploy CloudBeaver. Set `ingressController` in `values.yaml` to match it.
 
-| `ingressController` | Installation guide | Settings |
-| --- | --- | --- |
-| `nginx` (default) | [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/) | Set `nginxIngressClass` to the IngressClass name (default: `nginx`). Sticky sessions require NGINX 1.29.6 or later. |
-| `haproxy` | [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/) | Use the `haproxy` class. For OpenShift, see [OpenShift deployment](#openshift-deployment). |
-| `envoy` | [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/) | Install the experimental Gateway API CRDs for sticky sessions. Set `envoyGatewayClass` to the accepted GatewayClass name (default: `eg`). |
-| `alb` | [AWS Load Balancer Controller on EKS](../AWS/aws-eks/README.md) | Follow the EKS guide for ALB settings. |
+* **nginx** (default) - [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/). Set `nginxIngressClass` to the IngressClass name (default: `nginx`). Sticky sessions require NGINX 1.29.6 or later.
+* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/). Use the `haproxy` class. For OpenShift, see [OpenShift deployment](#openshift-deployment).
+* **envoy** - [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/). Install the experimental Gateway API CRDs for sticky sessions. Set `envoyGatewayClass` to the accepted GatewayClass name (default: `eg`).
+* **alb** - [AWS Load Balancer Controller on EKS](../AWS/aws-eks/README.md). Follow the EKS guide for ALB settings.
 
 To install the default controller on a new cluster with Kubernetes 1.25 or later, run:
 
