@@ -11,15 +11,23 @@
 
 #### Supported Ingress Controllers:
 
-The chart uses `nginx` by default. To select another controller, set `ingressController` in `values.yaml`.
+Install one controller before you deploy CloudBeaver. Set `ingressController` in `values.yaml` to match it.
 
-* **nginx** - [F5 NGINX Ingress Controller OSS](#f5-nginx-ingress-controller) (default)
-* **envoy** - [Envoy Gateway](#envoy-gateway)
-* **haproxy** - HAProxy Ingress Controller  
-* **alb** - AWS Application Load Balancer (for AWS EKS)
+| `ingressController` | Installation guide | Settings |
+| --- | --- | --- |
+| `nginx` (default) | [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/) | Set `nginxIngressClass` to the IngressClass name (default: `nginx`). Sticky sessions require NGINX 1.29.6 or later. |
+| `haproxy` | [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/) | Use the `haproxy` class. For OpenShift, see [OpenShift deployment](#openshift-deployment). |
+| `envoy` | [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/) | Install the experimental Gateway API CRDs for sticky sessions. Set `envoyGatewayClass` to the accepted GatewayClass name (default: `eg`). |
+| `alb` | [AWS Load Balancer Controller on EKS](../AWS/aws-eks/README.md) | Follow the EKS guide for ALB settings. |
 
-For AWS EKS specific deployment instructions, see [AWS EKS deployment guide](../AWS/aws-eks/README.md).
+To install the default controller on a new cluster with Kubernetes 1.25 or later, run:
 
+```sh
+helm install f5-nginx oci://ghcr.io/nginx/charts/nginx-ingress \
+  --version 2.9.2 --namespace nginx-ingress --create-namespace
+```
+
+**Envoy:** The chart ignores `ingressAnnotations`. Envoy Gateway v1.8.0 does not set `Secure` on the `cb-node-id` cookie.
 
 ### User and permissions changes
 
@@ -35,7 +43,7 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 - Edit chart values in `values.yaml` (use any text editor)
 - You must set the `cloudbeaver_db_password` variable before deploying the cluster. The database password is empty by default and the deployment will fail without it.
 - Configure domain and SSL certificate (optional)
-  - Add an A record in your DNS hosting for a value of `cloudbeaverBaseDomain` variable with load balancer IP address.
+  - Point `cloudbeaverBaseDomain` to the load balancer. For Envoy, use the Gateway address after deployment.
   - If you set the *HTTPS* endpoint scheme, then create a valid TLS certificate for the domain endpoint `cloudbeaverBaseDomain` and place it into `k8s/ingressSsl`:  
     Certificate: `ingressSsl/fullchain.pem`  
     Private Key: `ingressSsl/privkey.pem`
@@ -43,7 +51,7 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 
 ### Version update procedure
 
-**Before you upgrade:** If you use community `ingress-nginx`, [migrate to F5](#f5-nginx-ingress-controller) or select another controller first.
+**Before you upgrade:** If you use community `ingress-nginx`, [migrate to F5](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) or select another controller first. The application chart does not replace the controller.
 
 Keep your existing `values.yaml` and database PVC. Do not copy the new `values.yaml.example` over it. The example selects PostgreSQL 18 for new installations; a chart without `postgres.image` keeps PostgreSQL 13. Changing the image does not migrate an existing database.
 
@@ -55,43 +63,6 @@ Keep your existing `values.yaml` and database PVC. Do not copy the new `values.y
 4. Upgrade the cluster: `helm upgrade cloudbeaver ./ --values ./values.yaml`.
 
 Run the Helm upgrade even if the rolling tag hasn’t changed. The chart replaces the CloudBeaver pods so they pull the current image.
-
-### F5 NGINX Ingress Controller
-
-Keep `ingressController: nginx` in `values.yaml`. On a new cluster, install [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/):
-
-```sh
-helm install f5-nginx oci://ghcr.io/nginx/charts/nginx-ingress \
-  --version 2.9.2 --namespace nginx-ingress --create-namespace
-```
-
-This version requires Kubernetes 1.25 or later. Sticky sessions require NGINX 1.29.6 or later.
-
-To migrate from community `ingress-nginx`, schedule a maintenance window. The application chart does not replace the controller.
-
-1. Add `--set controller.ingressClass.name=f5-nginx` to the command above. Use a separate namespace if `nginx-ingress` is in use.
-2. Set `nginxIngressClass: f5-nginx` in `values.yaml`.
-3. [Convert custom annotations and controller settings](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/).
-4. Upgrade the application chart. The old controller stops serving the Ingress at this step.
-5. Test TLS, WebSockets and the `cb-node-id` cookie on the new load balancer with the application hostname.
-6. Point DNS to the new load balancer. Keep the old controller until all workloads have moved.
-
-To roll back, restore the previous Helm release and DNS record.
-
-### Envoy Gateway
-
-- Install [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/) with the experimental Gateway API CRDs. Sticky sessions require `HTTPRoute.spec.rules[].sessionPersistence`.
-- Run `kubectl get gatewayclass` to find the accepted Envoy class.
-- Set these values in `values.yaml`. Replace `eg` with your class name.
-
-  ```yaml
-  ingressController: envoy
-  envoyGatewayClass: eg
-  ```
-
-- After deployment, point `cloudbeaverBaseDomain` to the Gateway address.
-
-**Note:** Envoy uses Gateway API instead of Ingress. It ignores `ingressAnnotations`. Envoy Gateway v1.8.0 does not set `Secure` on the `cb-node-id` cookie.
 
 ### OpenShift deployment
 
