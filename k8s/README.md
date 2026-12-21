@@ -48,7 +48,7 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 
 ### Version update procedure
 
-**If you use community `ingress-nginx`:** [migrate to F5](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) or another controller first. For F5, replace `nginx.ingress.kubernetes.io/*` keys in `ingressAnnotations` with [`nginx.org/*` keys](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/). F5 rejects the whole Ingress if one value is invalid.
+**If you use community `ingress-nginx`:** [migrate to F5](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) or another controller first. For F5, replace `nginx.ingress.kubernetes.io/*` keys in `ingressAnnotations` with [`nginx.org/*` keys](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/).
 
 Keep your existing `values.yaml` and database PVC. Do not copy the new `values.yaml.example` over it. The example selects PostgreSQL 18 for new installations; a chart without `postgres.image` keeps PostgreSQL 13. Changing the image does not migrate an existing database.
 
@@ -91,18 +91,9 @@ In the F5 controller ConfigMap, set `proxy-protocol: "true"`, `real-ip-header: "
 
 ### Real client IP
 
-Set `forwardProxy: true` to read the client IP from forwarded headers. The example values disable it. If you omit it, the image default applies.
+Set `forwardProxy: true` to read the client IP from forwarded headers. Enable it only if clients cannot bypass your trusted proxy, and that proxy overwrites client-supplied `Forwarded` and `X-Forwarded-*` headers. Otherwise, clients can forge their IP. AWS ALB does not overwrite them by default.
 
-**Enable it only if** clients cannot bypass your trusted proxies, and the first proxy overwrites client-supplied `Forwarded` and `X-Forwarded-*` headers. Otherwise, clients can forge their IP.
-
-| Controller | Client-supplied headers |
-| --- | --- |
-| `nginx` | Not removed by default. Apply the settings below. |
-| `haproxy` | Replaced. On OpenShift behind a trusted HTTP proxy, set `haproxy.router.openshift.io/set-forwarded-headers: "append"`. |
-| `envoy` | Replaced. Behind another HTTP proxy, the client IP is lost. |
-| `alb` | ALB appends to `X-Forwarded-For`. Remove forged values before ALB. |
-
-For F5 as the first proxy, set `controller.enableSnippets=true` and the ConfigMap key `disable-forwarded-headers: "true"` in the F5 chart. Both affect every Ingress of the controller. Then set in `values.yaml`:
+F5 also keeps client-supplied headers. To replace them, set `controller.enableSnippets=true` and the ConfigMap key `disable-forwarded-headers: "true"` in the F5 chart. Both affect every Ingress of the controller. Then set in `values.yaml`:
 
 ```yaml
 forwardProxy: true
@@ -110,10 +101,4 @@ ingressAnnotations:
   nginx.org/proxy-set-headers: "X-Forwarded-For: ${remote_addr},X-Forwarded-Host: ${host},X-Forwarded-Port: ${server_port},X-Forwarded-Proto: ${scheme},Forwarded:"
 ```
 
-If a load balancer or proxy is in front of the controller:
-
-- **Network load balancer:** preserve the source IP (`externalTrafficPolicy: Local` on the controller Service), or enable PROXY protocol on both sides.
-- **HTTP proxy before F5:** in the F5 ConfigMap, set `real-ip-header: "X-Forwarded-For"`, `real-ip-recursive: "true"` and `set-real-ip-from` to the proxy ranges.
-- **TLS ends at that proxy:** also set `nginx.org/ssl-redirect: "false"` and `nginx.org/redirect-to-https: "true"` in `ingressAnnotations` to avoid a redirect loop.
-
-`ingressAnnotations` adds or overrides annotations on the chart's Ingress resources. For ALB, it also overrides `aws.annotations`. After deployment, send a request with a forged `X-Forwarded-For` and check the IP the application records.
+If another load balancer is in front of F5, configure `set-real-ip-from` and `real-ip-header` in its [ConfigMap](https://docs.nginx.com/nginx-ingress-controller/configuration/global-configuration/configmap-resource/).
