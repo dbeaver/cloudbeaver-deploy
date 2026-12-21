@@ -30,11 +30,13 @@ spec:
 {{ end }}
 
 {{- define "cloudbeaver.ingress-haproxy.annotations" -}}
+kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}
-haproxy-ingress.github.io/path-rewrite: "/"
-haproxy-ingress.github.io/cookie-persistence: "cb-node-id"
+haproxy-ingress.github.io/affinity: "cookie"
+haproxy-ingress.github.io/session-cookie-name: "cb-node-id"
+haproxy-ingress.github.io/session-cookie-keywords: "indirect nocache httponly{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
 haproxy-ingress.github.io/proxy-body-size: "500m"
 {{- end }}

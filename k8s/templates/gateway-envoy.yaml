@@ -56,6 +56,20 @@ spec:
         cookieConfig:
           lifetimeType: Permanent
 ---
+# Pass the original request path to the service.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+  path:
+    disableMergeSlashes: true
+    escapedSlashesAction: KeepUnchanged
+---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
