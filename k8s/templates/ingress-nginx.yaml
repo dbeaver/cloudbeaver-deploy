@@ -22,7 +22,7 @@ spec:
     http:
       paths:
         - path: /
-          pathType: ImplementationSpecific
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver
@@ -31,7 +31,6 @@ spec:
 {{ end }}
 
 {{- define "cloudbeaver.ingress-nginx.annotations" -}}
-nginx.org/path-regex: "case_insensitive"
 nginx.org/ssl-redirect: "{{ eq "https" .Values.httpScheme }}"
 {{- if eq "https" .Values.httpScheme }}
 nginx.org/hsts: "true"
