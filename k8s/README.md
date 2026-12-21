@@ -14,18 +14,20 @@
 Install one controller before you deploy CloudBeaver. Set `ingressController` in `values.yaml` to match it.
 
 * **nginx** (default) - [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/). Set `nginxIngressClass` to the IngressClass name (default: `nginx`). Sticky sessions require NGINX 1.29.6 or later.
-* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/). Use the `haproxy` class. For OpenShift, see [OpenShift deployment](#openshift-deployment).
+* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/). Use the `haproxy` class.
 * **envoy** - [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/). Install the experimental Gateway API CRDs for sticky sessions. Set `envoyGatewayClass` to the accepted GatewayClass name (default: `eg`).
+* **openshift** - The built-in OpenShift router. No controller to install. See [OpenShift deployment](#openshift-deployment).
 * **alb** - [AWS Load Balancer Controller on EKS](../AWS/aws-eks/README.md). Follow the EKS guide for ALB settings.
 
 To install the default controller on a new cluster with Kubernetes 1.25 or later, run:
 
 ```sh
 helm install f5-nginx oci://ghcr.io/nginx/charts/nginx-ingress \
-  --version 2.9.2 --namespace nginx-ingress --create-namespace
+  --version 2.9.2 --namespace nginx-ingress --create-namespace \
+  --set-string controller.config.entries.http2=true
 ```
 
-**Envoy:** The chart ignores `ingressAnnotations`. Envoy Gateway v1.8.0 does not set `Secure` on the `cb-node-id` cookie.
+**Envoy:** The chart ignores `ingressAnnotations`. Envoy Gateway v1.8.0 does not set `Secure` on the `cb-node-id` cookie. The chart sets no upload size limit for Envoy. Envoy resolves `.` and `..` segments in request paths.
 
 ### User and permissions changes
 
@@ -51,6 +53,10 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 
 **Before you upgrade:** If you use community `ingress-nginx`, [migrate to F5](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) or select another controller first. The application chart does not replace the controller.
 
+F5 ignores `nginx.ingress.kubernetes.io/*` keys. Replace them in `ingressAnnotations` with the matching [`nginx.org/*` keys](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/). F5 rejects the whole Ingress if a `nginx.org/*` value is invalid, so check `kubectl describe ingress` after the upgrade.
+
+**OpenShift:** If you use the built-in router, change `ingressController` from `haproxy` to `openshift` before you upgrade. Otherwise OpenShift stops managing the Ingress: existing Routes no longer follow chart or certificate changes, and new installations get no Routes.
+
 Keep your existing `values.yaml` and database PVC. Do not copy the new `values.yaml.example` over it. The example selects PostgreSQL 18 for new installations; a chart without `postgres.image` keeps PostgreSQL 13. Changing the image does not migrate an existing database.
 
 1. Change directory to `cloudbeaver-deploy/k8s`.
@@ -66,7 +72,7 @@ Run the Helm upgrade even if the rolling tag hasn’t changed. The chart replace
 
 You need additional configuration changes
 
-- In `values.yaml` change the `ingressController` value to `haproxy`
+- In `values.yaml` change the `ingressController` value to `openshift`
 - Add security context  
   Uncomment the following lines in `cloudbeaver.yaml` files in [templates/deployment](templates/deployment):
     ```yaml
@@ -76,6 +82,8 @@ You need additional configuration changes
           #     fsGroup: 1000
           #     fsGroupChangePolicy: "Always"
     ```
+
+The router replaces client-supplied forwarded headers. If a trusted HTTP proxy is in front of it, set `haproxy.router.openshift.io/set-forwarded-headers: "append"` in `ingressAnnotations`.
 
 ### Digital Ocean proxy configuration
 
@@ -113,9 +121,21 @@ The chart configures the application and its Ingress, not an external ingress co
 | --- | --- |
 | k3s ServiceLB or source-preserving L4 LB → ingress | Preserve source IP; use `externalTrafficPolicy: Local` on the ingress controller's external Service where needed. Send traffic only to nodes with ready local ingress endpoints. |
 | ALB → application | Forward `X-Forwarded-For` (ALB defaults to append mode). `externalTrafficPolicy: Local` does not recover the client IP from ALB connections. |
-| ALB / trusted HTTP proxy → ingress | In the F5 controller ConfigMap, set `real-ip-header: "X-Forwarded-For"` and `real-ip-recursive: "true"`. Restrict `set-real-ip-from` to trusted upstream ranges. |
+| ALB / trusted HTTP proxy → ingress | In the F5 controller ConfigMap, set `real-ip-header: "X-Forwarded-For"` and `real-ip-recursive: "true"`. Restrict `set-real-ip-from` to trusted upstream ranges. If the proxy terminates TLS and `httpScheme` is `https`, also set `nginx.org/ssl-redirect: "false"` and `nginx.org/redirect-to-https: "true"` in `ingressAnnotations` to avoid a redirect loop. |
 | NLB → ingress | For instance targets, preserve source IP and avoid Service SNAT (usually `Local`). For IP targets, check `preserve_client_ip.enabled` and network support. Alternatively, enable PROXY protocol v2 on both NLB and ingress. |
 
 **Trust boundary:** enable `forwardProxy` only when backend access is restricted to trusted proxies (network policy/firewall/security groups). The chart does not enforce this restriction. The first trusted HTTP proxy must remove client-supplied `Forwarded` and `X-Forwarded-*` headers and construct authoritative values; subsequent proxies must trust only known upstreams. ALB append mode alone does not sanitize a forged leading `X-Forwarded-For` entry: use a sanitizing trusted edge if clients can supply these headers. Never trust arbitrary source CIDRs. If the upstream has already lost the IP without forwarding it, the chart cannot recover it.
+
+**F5 NGINX does not sanitize these headers by default.** It appends to the client's `X-Forwarded-For`, unlike community `ingress-nginx`, so clients can forge their IP. Before you set `forwardProxy: true` with F5 as the first HTTP proxy:
+
+1. Set `controller.enableSnippets=true` and the ConfigMap key `disable-forwarded-headers: "true"` in the F5 controller chart. Snippets let anyone who can create an Ingress change the NGINX configuration. The key removes forwarded headers for every Ingress of this controller.
+2. Set the headers in the application chart:
+
+   ```yaml
+   ingressAnnotations:
+     nginx.org/proxy-set-headers: "X-Forwarded-For: ${remote_addr},X-Forwarded-Host: ${host},X-Forwarded-Port: ${server_port},X-Forwarded-Proto: ${scheme},Forwarded:"
+   ```
+
+In Envoy mode, the application always gets the address that connects to Envoy. The client IP is lost behind another HTTP proxy.
 
 After deployment, make a fresh request/session and compare the expected public client IP with ingress access logs and application audit/session records (QM where available). A node/pod address indicates source-IP loss upstream. Also verify that forged forwarded headers do not change the recorded IP and that direct backend access is blocked.

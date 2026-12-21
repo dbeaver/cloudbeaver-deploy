@@ -33,8 +33,12 @@ spec:
 {{- define "cloudbeaver.ingress-nginx.annotations" -}}
 nginx.org/path-regex: "case_insensitive"
 nginx.org/ssl-redirect: "{{ eq "https" .Values.httpScheme }}"
+{{- if eq "https" .Values.httpScheme }}
+nginx.org/hsts: "true"
+nginx.org/hsts-max-age: "31536000"
+{{- end }}
 nginx.org/websocket-services: "cloudbeaver"
-nginx.org/sticky-cookie-services: "serviceName=cloudbeaver cb-node-id expires=4d domain={{ .Values.cloudbeaverBaseDomain }} path=/{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
+nginx.org/sticky-cookie-services: "serviceName=cloudbeaver cb-node-id expires=4d httponly domain={{ .Values.cloudbeaverBaseDomain }} path=/{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
 nginx.org/client-max-body-size: "500m"
 nginx.org/proxy-read-timeout: "3600s"
 nginx.org/proxy-send-timeout: "3600s"

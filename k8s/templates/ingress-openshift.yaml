@@ -1,0 +1,38 @@
+---
+{{- if eq .Values.ingressController "openshift" }}
+# No ingress class: OpenShift creates Routes only for its own class or none.
+# Its router does not support regex paths.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-{{ .Release.Name }}
+  annotations:
+    {{- $defaults := include "cloudbeaver.ingress-openshift.annotations" . | fromYaml }}
+    {{- range $key, $value := mergeOverwrite $defaults (.Values.ingressAnnotations | default dict) }}
+    {{ $key }}: {{ $value | toString | quote }}
+    {{- end }}
+spec:
+{{- if eq "https" .Values.httpScheme }}
+  tls:
+    - hosts:
+      - {{ .Values.cloudbeaverBaseDomain }}
+      secretName: {{ .Release.Name }}-ingress-tls
+{{- end }}
+  rules:
+  - host: "{{ .Values.cloudbeaverBaseDomain }}"
+    http:
+      paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: cloudbeaver
+              port:
+                number: 8978
+{{ end }}
+
+{{- define "cloudbeaver.ingress-openshift.annotations" -}}
+haproxy.router.openshift.io/timeout: "3600s"
+haproxy.router.openshift.io/set-forwarded-headers: "replace"
+router.openshift.io/cookie_name: "cb-node-id"
+{{- end }}

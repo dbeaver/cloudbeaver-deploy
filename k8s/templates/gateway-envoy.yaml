@@ -69,6 +69,14 @@ spec:
   path:
     disableMergeSlashes: true
     escapedSlashesAction: KeepUnchanged
+  # Drop client-supplied values. Envoy then sets X-Forwarded-For itself.
+  headers:
+    earlyRequestHeaders:
+      remove:
+        - Forwarded
+        - X-Forwarded-For
+        - X-Forwarded-Host
+        - X-Forwarded-Port
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
