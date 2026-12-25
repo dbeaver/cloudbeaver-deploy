@@ -1,5 +1,7 @@
 ---
 {{- if eq .Values.ingressController "haproxy" }}
+# This mode serves the built-in OpenShift router and HAProxy Ingress.
+# The annotations differ because OpenShift ignores an Ingress with a foreign class.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -21,7 +23,7 @@ spec:
     http:
       paths:
         - path: /
-          pathType: Prefix
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver
@@ -30,11 +32,21 @@ spec:
 {{ end }}
 
 {{- define "cloudbeaver.ingress-haproxy.annotations" -}}
+{{- if .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
+haproxy.router.openshift.io/timeout: "3600s"
+haproxy.router.openshift.io/set-forwarded-headers: "replace"
+router.openshift.io/cookie_name: "cb-node-id"
+{{- else }}
+kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}
-haproxy-ingress.github.io/path-rewrite: "/"
-haproxy-ingress.github.io/cookie-persistence: "cb-node-id"
+haproxy-ingress.github.io/affinity: "cookie"
+haproxy-ingress.github.io/session-cookie-name: "cb-node-id"
+haproxy-ingress.github.io/session-cookie-keywords: "indirect nocache httponly{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
 haproxy-ingress.github.io/proxy-body-size: "500m"
+haproxy-ingress.github.io/timeout-server: "1h"
+haproxy-ingress.github.io/config-backend: "http-request del-header Forwarded"
+{{- end }}
 {{- end }}

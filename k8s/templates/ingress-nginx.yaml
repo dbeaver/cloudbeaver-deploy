@@ -10,7 +10,7 @@ metadata:
     {{ $key }}: {{ $value | toString | quote }}
     {{- end }}
 spec:
-  ingressClassName: "nginx"
+  ingressClassName: {{ .Values.nginxIngressClass | default "nginx" | quote }}
 {{- if eq "https" .Values.httpScheme }}
   tls:
     - hosts:
@@ -21,30 +21,24 @@ spec:
   - host: "{{ .Values.cloudbeaverBaseDomain }}"
     http:
       paths:
-        - path: /(.*)(.*)
-          pathType: ImplementationSpecific
+        - path: /
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver
               port:
-                number: 8978        
+                number: 8978
 {{ end }}
 
 {{- define "cloudbeaver.ingress-nginx.annotations" -}}
+nginx.org/ssl-redirect: "{{ eq "https" .Values.httpScheme }}"
 {{- if eq "https" .Values.httpScheme }}
-ingress.kubernetes.io/ssl-redirect: "true"
+nginx.org/hsts: "true"
+nginx.org/hsts-max-age: "31536000"
 {{- end }}
-nginx.ingress.kubernetes.io/rewrite-target: "/$1$2"
-nginx.ingress.kubernetes.io/affinity: "cookie"
-nginx.ingress.kubernetes.io/affinity-mode: "persistent"
-nginx.ingress.kubernetes.io/session-cookie-name: "cb-node-id"
-nginx.ingress.kubernetes.io/session-cookie-path: "/"
-nginx.ingress.kubernetes.io/session-cookie-domain: "{{ .Values.cloudbeaverBaseDomain }}"
-nginx.ingress.kubernetes.io/session-cookie-change-on-failure: "true"
-nginx.ingress.kubernetes.io/session-cookie-secure: "true"
-nginx.ingress.kubernetes.io/session-cookie-max-age: "345600"
-nginx.ingress.kubernetes.io/proxy-body-size: "500m"
-nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-nginx.ingress.kubernetes.io/use-regex: "true"
+nginx.org/websocket-services: "cloudbeaver"
+nginx.org/sticky-cookie-services: "serviceName=cloudbeaver cb-node-id expires=4d httponly domain={{ .Values.cloudbeaverBaseDomain }} path=/{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
+nginx.org/client-max-body-size: "500m"
+nginx.org/proxy-read-timeout: "3600s"
+nginx.org/proxy-send-timeout: "3600s"
 {{- end }}

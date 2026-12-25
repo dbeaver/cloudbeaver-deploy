@@ -1,0 +1,94 @@
+{{- if eq .Values.ingressController "envoy" }}
+{{- $tls := eq .Values.httpScheme "https" }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  gatewayClassName: {{ .Values.envoyGatewayClass | default "eg" | quote }}
+  listeners:
+    - name: http
+      hostname: {{ .Values.cloudbeaverBaseDomain | quote }}
+      protocol: HTTP
+      port: 80
+    {{- if $tls }}
+    - name: https
+      hostname: {{ .Values.cloudbeaverBaseDomain | quote }}
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: {{ .Release.Name }}-ingress-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-redirect
+spec:
+  parentRefs:
+    - name: {{ .Release.Name }}
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  parentRefs:
+    - name: {{ .Release.Name }}
+      sectionName: {{ ternary "https" "http" $tls }}
+  rules:
+    - backendRefs:
+        - name: cloudbeaver
+          port: 8978
+      sessionPersistence:
+        sessionName: cb-node-id
+        type: Cookie
+        absoluteTimeout: 96h
+        cookieConfig:
+          lifetimeType: Permanent
+---
+# Pass the original request path to the service.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+  path:
+    disableMergeSlashes: true
+    escapedSlashesAction: KeepUnchanged
+  # Drop client-supplied values. Envoy then sets X-Forwarded-For itself.
+  headers:
+    earlyRequestHeaders:
+      remove:
+        - Forwarded
+        - X-Forwarded-For
+        - X-Forwarded-Host
+        - X-Forwarded-Port
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}
+  timeout:
+    http:
+      requestTimeout: 3600s
+      streamIdleTimeout: 3600s
+{{- end }}

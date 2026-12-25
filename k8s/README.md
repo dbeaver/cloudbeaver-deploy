@@ -7,16 +7,24 @@
 * 4Gb RAM
 * Linux or macOS as deploy host
 * `git` and `kubectl` installed
-* [Nginx load balancer](https://docs.nginx.com/nginx-ingress-controller/installation/installation-with-helm/) and [Kubernetes Helm plugin](https://helm.sh/docs/topics/plugins/) added to your `k8s`
+* Helm and the controller you select below
 
 #### Supported Ingress Controllers:
 
-* **nginx** - NGINX Ingress Controller (default)
-* **haproxy** - HAProxy Ingress Controller  
-* **alb** - AWS Application Load Balancer (for AWS EKS)
+Install one controller and set `ingressController` in `values.yaml` to match it:
 
-For AWS EKS specific deployment instructions, see [AWS EKS deployment guide](../AWS/aws-eks/README.md).
+* **nginx** (default) - [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/) with NGINX 1.29.6 or later. Set its class in `nginxIngressClass`.
+* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/), or the built-in router on [OpenShift](#openshift-deployment).
+* **envoy** - [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/) with the experimental Gateway API CRDs. Set its class in `envoyGatewayClass`. `ingressAnnotations` do not apply.
+* **alb** - [AWS Load Balancer Controller](../AWS/aws-eks/README.md).
 
+To install the default controller:
+
+```sh
+helm install f5-nginx oci://ghcr.io/nginx/charts/nginx-ingress \
+  --version 2.9.2 --namespace nginx-ingress --create-namespace \
+  --set-string controller.config.entries.http2=true
+```
 
 ### User and permissions changes
 
@@ -32,13 +40,15 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 - Edit chart values in `values.yaml` (use any text editor)
 - You must set the `cloudbeaver_db_password` variable before deploying the cluster. The database password is empty by default and the deployment will fail without it.
 - Configure domain and SSL certificate (optional)
-  - Add an A record in your DNS hosting for a value of `cloudbeaverBaseDomain` variable with load balancer IP address.
+  - Point `cloudbeaverBaseDomain` to the load balancer. For Envoy, use the Gateway address after deployment.
   - If you set the *HTTPS* endpoint scheme, then create a valid TLS certificate for the domain endpoint `cloudbeaverBaseDomain` and place it into `k8s/ingressSsl`:  
     Certificate: `ingressSsl/fullchain.pem`  
     Private Key: `ingressSsl/privkey.pem`
 - Deploy Cloudbeaver with Helm: `helm install cloudbeaver ./ --values ./values.yaml`
 
 ### Version update procedure
+
+**If you use community `ingress-nginx`:** [migrate to F5](https://docs.nginx.com/nginx-ingress-controller/install/migrate-ingress-nginx/) or another controller first. For F5, replace `nginx.ingress.kubernetes.io/*` keys in `ingressAnnotations` with [`nginx.org/*` keys](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/).
 
 Keep your existing `values.yaml` and database PVC. Do not copy the new `values.yaml.example` over it. The example selects PostgreSQL 18 for new installations; a chart without `postgres.image` keeps PostgreSQL 13. Changing the image does not migrate an existing database.
 
@@ -66,6 +76,8 @@ You need additional configuration changes
           #     fsGroupChangePolicy: "Always"
     ```
 
+The chart detects OpenShift automatically. If you run `helm template` without a cluster, add `--api-versions route.openshift.io/v1`.
+
 ### Digital Ocean proxy configuration
 
 For a managed DigitalOcean load balancer, enable PROXY protocol on both the load balancer and ingress controller. These settings do not apply to k3s ServiceLB (Klipper).
@@ -75,36 +87,18 @@ In the ingress controller Service annotations:
 - `service.beta.kubernetes.io/do-loadbalancer-enable-proxy-protocol: "true"`
 - `service.beta.kubernetes.io/do-loadbalancer-hostname: "cloudbeaverBaseDomain"`
 
-For community ingress-nginx, also set `use-proxy-protocol: "true"` in its controller ConfigMap and restrict `proxy-real-ip-cidr` to the trusted load balancer source ranges. Coordinate both changes to avoid interrupting traffic.
+In the F5 controller ConfigMap, set `proxy-protocol: "true"`, `real-ip-header: "proxy_protocol"` and `set-real-ip-from` to the load balancer ranges.
 
 ### Real client IP
 
-The example values disable forwarded-header processing (`forwardProxy: false`). After restricting backend access to trusted proxies and sanitizing incoming headers as described below, opt in through chart values:
+Set `forwardProxy: true` to read the client IP from forwarded headers. Enable it only if clients cannot bypass your trusted proxy, and that proxy overwrites client-supplied `Forwarded` and `X-Forwarded-*` headers. Otherwise, clients can forge their IP. AWS ALB does not overwrite them by default.
+
+F5 also keeps client-supplied headers. To replace them, set `controller.enableSnippets=true` and the ConfigMap key `disable-forwarded-headers: "true"` in the F5 chart. Both affect every Ingress of the controller. Then set in `values.yaml`:
 
 ```yaml
 forwardProxy: true
-ingressAnnotations: {}
-```
-
-`forwardProxy` sets `CLOUDBEAVER_APP_FORWARD_PROXY` on CloudBeaver. Set it to `false` to disable forwarded-header processing. Omitting it preserves the image/configuration default; old values files keep their previous behavior.
-
-`ingressAnnotations` adds or overrides annotations for the selected controller without duplicate keys. For ALB, precedence is built-in annotations, then `aws.annotations`, then `ingressAnnotations`. For example:
-
-```yaml
-ingressController: alb
 ingressAnnotations:
-  alb.ingress.kubernetes.io/load-balancer-attributes: "idle_timeout.timeout_seconds=600,routing.http.xff_header_processing.mode=append"
+  nginx.org/proxy-set-headers: "X-Forwarded-For: ${remote_addr},X-Forwarded-Host: ${host},X-Forwarded-Port: ${server_port},X-Forwarded-Proto: ${scheme},Forwarded:"
 ```
 
-The chart configures the application and its Ingress, not an external ingress controller or its Service. Configure that upstream separately:
-
-| Traffic path | Required upstream configuration |
-| --- | --- |
-| k3s ServiceLB or source-preserving L4 LB → ingress | Preserve source IP; use `externalTrafficPolicy: Local` on the ingress controller's external Service where needed. Send traffic only to nodes with ready local ingress endpoints. |
-| ALB → application | Forward `X-Forwarded-For` (ALB defaults to append mode). `externalTrafficPolicy: Local` does not recover the client IP from ALB connections. |
-| ALB / trusted HTTP proxy → ingress | Configure ingress to use forwarded headers only from trusted upstream ranges. For community ingress-nginx, review `use-forwarded-headers`, `enable-real-ip`, and `proxy-real-ip-cidr`. |
-| NLB → ingress | For instance targets, preserve source IP and avoid Service SNAT (usually `Local`). For IP targets, check `preserve_client_ip.enabled` and network support. Alternatively, enable PROXY protocol v2 on both NLB and ingress. |
-
-**Trust boundary:** enable `forwardProxy` only when backend access is restricted to trusted proxies (network policy/firewall/security groups). The chart does not enforce this restriction. The first trusted HTTP proxy must remove client-supplied `Forwarded` and `X-Forwarded-*` headers and construct authoritative values; subsequent proxies must trust only known upstreams. ALB append mode alone does not sanitize a forged leading `X-Forwarded-For` entry: use a sanitizing trusted edge if clients can supply these headers. Never trust arbitrary source CIDRs. If the upstream has already lost the IP without forwarding it, the chart cannot recover it.
-
-After deployment, make a fresh request/session and compare the expected public client IP with ingress access logs and application audit/session records (QM where available). A node/pod address indicates source-IP loss upstream. Also verify that forged forwarded headers do not change the recorded IP and that direct backend access is blocked.
+If another load balancer is in front of F5, configure `set-real-ip-from` and `real-ip-header` in its [ConfigMap](https://docs.nginx.com/nginx-ingress-controller/configuration/global-configuration/configmap-resource/).
